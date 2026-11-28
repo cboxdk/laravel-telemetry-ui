@@ -219,3 +219,39 @@ it('shows an empty state when the group has no recent occurrences', function ():
         ->assertJsonPath('parts', [])
         ->assertSee('No occurrences of this error group');
 });
+
+it('keeps each log occurrence context without a retained trace or timestamp rounding', function (): void {
+    $chain = '{"version":1,"exceptions":[{"type":"ConnectException","frames":[{"index":0,"file":"app/Charge.php","line":42}]}],"truncated":true,"fields_omitted":1}';
+    Http::fake([
+        'loki.test:3100/*' => Http::response(['status' => 'success', 'data' => ['resultType' => 'streams', 'result' => [[
+            'stream' => ['service_name' => 'shop', 'exception_group' => 'abc123def456', 'exception_type' => 'ConnectException'],
+            // OTLP attributes land in per-line metadata, not indexed labels.
+            'values' => [
+                ['1735689600123456789', 'exception', [
+                    'span_id' => '1111111111111111', 'exception_message' => 'DNS failed', 'exception_chain' => $chain,
+                    'host_name' => 'web-1', 'url_full' => 'https://payments.test/charge',
+                    'service_version' => 'sha-old', 'deployment_id' => 'rollout-1',
+                ]],
+                ['1735689600123456789', 'exception', [
+                    'span_id' => '2222222222222222', 'exception_message' => 'Connection refused',
+                    'host_name' => 'worker-7', 'url_full' => 'https://inventory.test/reserve',
+                    'service_version' => 'sha-new', 'deployment_id' => 'rollout-2',
+                ]],
+            ],
+        ]]]]),
+        'tempo.test:3200/*' => Http::response(['batches' => []]),
+    ]);
+
+    $response = $this->getJson(apiUrl('errors/abc123def456'))->assertOk()
+        ->assertJsonCount(2, 'occurrences')
+        ->assertJsonPath('occurrences.0.timestampNano', '1735689600123456789')
+        ->assertJsonPath('occurrences.1.timestampNano', '1735689600123456789')
+        ->assertJsonPath('occurrences.0.spanId', '1111111111111111')
+        ->assertJsonPath('occurrences.1.spanId', '2222222222222222')
+        ->assertJsonPath('request', null);
+
+    $rows = $response->json('occurrences');
+    expect($rows[0]['attributes'])->toMatchArray(['exception_chain' => $chain, 'url_full' => 'https://payments.test/charge', 'host_name' => 'web-1', 'service_version' => 'sha-old', 'deployment_id' => 'rollout-1'])
+        ->and($rows[1]['attributes'])->toMatchArray(['url_full' => 'https://inventory.test/reserve', 'host_name' => 'worker-7', 'service_version' => 'sha-new', 'deployment_id' => 'rollout-2'])
+        ->not->toHaveKey('exception_chain');
+});

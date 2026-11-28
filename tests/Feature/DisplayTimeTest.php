@@ -65,7 +65,9 @@ it('ignores a zone it does not know, rather than failing the panel', function (s
 })->with(['+02:00', 'CEST', 'Mars/Olympus_Mons', '', '<script>']);
 
 it('knows the old zone names browsers still report', function (): void {
-    expect(DisplayTime::zone('Asia/Calcutta')?->getName())->toBe('Asia/Calcutta')
+    // With or without the system's legacy tzdata links: Asia/Calcutta or Asia/Kolkata.
+    expect(DisplayTime::zone('Asia/Calcutta')?->getOffset(new DateTimeImmutable('2026-07-01')))->toBe(19800)
+        ->and(DisplayTime::zone('Europe/Kiev')?->getOffset(new DateTimeImmutable('2026-07-01')))->toBe(10800)
         ->and(DisplayTime::zone('UTC')?->getName())->toBe('UTC')
         ->and(DisplayTime::zone('Europe/Nowhere'))->toBeNull();
 });

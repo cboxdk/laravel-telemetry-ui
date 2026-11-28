@@ -16,6 +16,7 @@ use Cbox\TelemetryUi\Queries\Compilers\TraceqlCompiler;
 use Cbox\TelemetryUi\Queries\Ir\TraceQuery;
 use Cbox\TelemetryUi\Queries\Results\MatchedSpan;
 use Cbox\TelemetryUi\Queries\Results\Span;
+use Cbox\TelemetryUi\Queries\Results\SpanEvent;
 use Cbox\TelemetryUi\Queries\Results\SpanKind;
 use Cbox\TelemetryUi\Queries\Results\Trace;
 use Cbox\TelemetryUi\Queries\Results\TraceSummary;
@@ -175,7 +176,7 @@ readonly class TempoSource implements LimitsSearchWindow, LocatesTracesInTime, P
             }
 
             foreach ($this->scopeSpans($batch) as $span) {
-                $spans[] = $this->parseSpan($span, $serviceName);
+                $spans[] = $this->parseSpan($span, $serviceName, $resource);
             }
         }
 
@@ -313,8 +314,9 @@ readonly class TempoSource implements LimitsSearchWindow, LocatesTracesInTime, P
 
     /**
      * @param  array<array-key, mixed>  $span
+     * @param  array<string, mixed>  $resource
      */
-    private function parseSpan(array $span, string $serviceName): Span
+    private function parseSpan(array $span, string $serviceName, array $resource): Span
     {
         $status = is_array($span['status'] ?? null) ? $span['status'] : [];
         $statusCode = $status['code'] ?? null;
@@ -339,7 +341,36 @@ readonly class TempoSource implements LimitsSearchWindow, LocatesTracesInTime, P
             ),
             hasError: $statusCode === 'STATUS_CODE_ERROR' || $statusCode === 2,
             links: $this->parseLinks(is_array($span['links'] ?? null) ? $span['links'] : []),
+            events: $this->parseEvents(is_array($span['events'] ?? null) ? $span['events'] : []),
+            resource: $resource,
+            droppedEventsCount: (int) ($span['droppedEventsCount'] ?? 0),
         );
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $events
+     * @return list<SpanEvent>
+     */
+    private function parseEvents(array $events): array
+    {
+        $parsed = [];
+
+        foreach (array_values($events) as $index => $event) {
+            if (! is_array($event)) {
+                continue;
+            }
+
+            $timestamp = (int) ($event['timeUnixNano'] ?? 0);
+            $parsed[] = new SpanEvent(
+                index: $index,
+                name: (string) ($event['name'] ?? ''),
+                timestampNano: $timestamp > 0 ? $timestamp : null,
+                attributes: OtlpAttributes::parse(is_array($event['attributes'] ?? null) ? $event['attributes'] : []),
+                droppedAttributesCount: (int) ($event['droppedAttributesCount'] ?? 0),
+            );
+        }
+
+        return $parsed;
     }
 
     /**

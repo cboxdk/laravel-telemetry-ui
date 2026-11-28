@@ -8,8 +8,6 @@ use Cbox\TelemetryUi\Analysis\Snapshot\MarkdownSnapshot;
 use Cbox\TelemetryUi\Analysis\Snapshot\TraceSnapshot;
 use Cbox\TelemetryUi\Connectors\ConnectionManager;
 use Cbox\TelemetryUi\Connectors\SourceException;
-use Cbox\TelemetryUi\Explore\TraceExceptions;
-use Cbox\TelemetryUi\Http\Api\RequestScope;
 use Cbox\TelemetryUi\Queries\Ir\TraceCondition;
 use Cbox\TelemetryUi\Queries\Results\Trace;
 use Cbox\TelemetryUi\Support\ScopeLock;
@@ -81,11 +79,15 @@ final readonly class TraceDiagnostics
      * The newest trace whose root carries the label, within the window. From
      * laravel-telemetry 3.5 the label is on every span of the request and of
      * the jobs it dispatches; asking for roots keeps one hit per trace and
-     * names the trace by its entry point.
+     * names the trace by its entry point. `$scope` is the viewer's scope as
+     * trace conditions (`RequestScope::scopeTraceConditions()`); the
+     * trace it names is still checked against the lock by {@see diagnose()}.
+     *
+     * @param  list<TraceCondition>  $scope
      *
      * @throws SourceException
      */
-    public function latestWithLabel(string $label, DateTimeImmutable $start, DateTimeImmutable $end): ?string
+    public function latestWithLabel(string $label, DateTimeImmutable $start, DateTimeImmutable $end, array $scope): ?string
     {
         $latest = null;
 
@@ -93,7 +95,7 @@ final readonly class TraceDiagnostics
         // way round it.
         $summaries = RootSearch::search(
             $this->connections->traces(),
-            [...(new RequestScope)->scopeTraceConditions(), TraceCondition::eq('span.'.self::LABEL_ATTRIBUTE, $label)],
+            [...$scope, TraceCondition::eq('span.'.self::LABEL_ATTRIBUTE, $label)],
             $start,
             $end,
             limit: 50,

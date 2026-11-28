@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 
 /*
@@ -97,4 +98,78 @@ it('folds a span\'s exception event and status description into its attributes',
         ->not->toHaveKey('exception.type')
         ->and($rows['EREiIjMzREQ=']['span']['attributes'])
         ->not->toHaveKey('otel.status_description');
+});
+
+it('retains individual exception events, exact times, chains and the resource of each span', function (): void {
+    $attributes = fn (array $values): array => array_map(
+        fn (string $key, string $value): array => ['key' => $key, 'value' => ['stringValue' => $value]],
+        array_keys($values), array_values($values),
+    );
+    $chain = '{"version":1,"exceptions":[{"type":"RequestException","frames":[{"index":0,"file":"app/Charge.php","line":42}]},{"type":"ConnectException","frames":[]}],"truncated":false,"fields_omitted":0}';
+    $stack = str_repeat("#0 app/Charge.php(42)\n", 500);
+    $event = fn (string $host, string $message): array => [
+        'name' => 'exception', 'timeUnixNano' => '1735689600123456789', 'droppedAttributesCount' => 2,
+        'attributes' => $attributes([
+            'exception.type' => 'RequestException', 'exception.group' => 'same-old-fingerprint',
+            'exception.message' => $message, 'exception.chain' => $chain,
+            'exception.stacktrace' => $stack, 'server.address' => $host,
+        ]),
+    ];
+    $span = [
+        'spanId' => '1111111111111111', 'name' => 'request', 'kind' => 'SPAN_KIND_CLIENT',
+        'startTimeUnixNano' => '1735689600000000000', 'endTimeUnixNano' => '1735689601000000000',
+        'status' => ['code' => 'STATUS_CODE_ERROR'], 'droppedEventsCount' => 3,
+        'attributes' => $attributes(['http.request.method' => 'POST']),
+        'events' => [
+            ['name' => 'retry.scheduled', 'timeUnixNano' => '1735689600000000001'],
+            $event('payments.test', 'DNS failed'),
+            $event('inventory.test', 'Connection timed out'),
+        ],
+    ];
+    Http::fake([
+        'tempo.test:3200/api/traces/*' => Http::response(['resourceSpans' => [
+            [
+                'resource' => ['attributes' => $attributes(['service.name' => 'shop', 'host.name' => 'web-1', 'service.version' => 'sha-old', 'deployment.id' => 'rollout-1'])],
+                'scopeSpans' => [['spans' => [$span]]],
+            ],
+            [
+                'resource' => ['attributes' => $attributes(['service.name' => 'shop', 'host.name' => 'worker-7', 'service.version' => 'sha-new', 'deployment.id' => 'rollout-2'])],
+                'scopeSpans' => [['spans' => [[
+                    ...$span, 'spanId' => '2222222222222222', 'events' => [],
+                    'attributes' => $attributes(['exception.type' => 'LegacyException', 'exception.message' => 'Recorded on span']),
+                ]]]],
+            ],
+        ]]),
+        '*' => Http::response(lokiStreams([])),
+    ]);
+
+    $response = $this->getJson(apiUrl('traces/'.FAILURE_TRACE).'?without=context')->assertOk()
+        ->assertJsonCount(3, 'exceptionOccurrences')
+        ->assertJsonPath('exceptionOccurrences.0.id', FAILURE_TRACE.':1111111111111111:event:1')
+        ->assertJsonPath('exceptionOccurrences.1.id', FAILURE_TRACE.':1111111111111111:event:2')
+        ->assertJsonPath('exceptionOccurrences.0.timestampNano', '1735689600123456789')
+        ->assertJsonPath('exceptionOccurrences.1.timestampNano', '1735689600123456789')
+        ->assertJsonPath('exceptionOccurrences.0.droppedAttributesCount', 2)
+        ->assertJsonPath('exceptionOccurrences.2.source', 'span-attributes')
+        ->assertJsonPath('exceptionOccurrences.2.timestampNano', null)
+        ->assertJsonPath('waterfall.0.span.droppedEventsCount', 3);
+
+    $rows = $response->json('exceptionOccurrences');
+    expect($rows[0]['attributes'])->toMatchArray(['exception.chain' => $chain, 'exception.stacktrace' => $stack, 'server.address' => 'payments.test', 'exception.message' => 'DNS failed'])
+        ->and($rows[1]['attributes'])->toMatchArray(['server.address' => 'inventory.test', 'exception.message' => 'Connection timed out'])
+        ->and($rows[0]['resource'])->toMatchArray(['host.name' => 'web-1', 'service.version' => 'sha-old', 'deployment.id' => 'rollout-1'])
+        ->and($rows[2]['resource'])->toMatchArray(['host.name' => 'worker-7', 'service.version' => 'sha-new', 'deployment.id' => 'rollout-2'])
+        ->and($rows[1]['spanAttributes'])->toHaveKey('http.request.method', 'POST')->not->toHaveKey('exception.message');
+
+    // The slow context endpoint exposes the same observations, not log-window guesses.
+    $this->getJson(apiUrl('traces/'.FAILURE_TRACE.'/context'))->assertOk()->assertJsonPath('exceptionOccurrences', $rows);
+});
+
+it('does not turn status-only failures into exceptions or expose new occurrence detail without its gate', function (): void {
+    failingTrace();
+    $this->getJson(apiUrl('traces/'.FAILURE_TRACE).'?without=context')->assertOk()->assertJsonCount(1, 'exceptionOccurrences');
+
+    Gate::define('viewTelemetryUi', fn (?object $user = null, ?string $page = null): bool => $page !== 'exceptions');
+    $this->getJson(apiUrl('traces/'.FAILURE_TRACE).'?without=context')->assertOk()->assertJsonPath('exceptionOccurrences', null);
+    $this->getJson(apiUrl('traces/'.FAILURE_TRACE.'/context'))->assertOk()->assertJsonPath('exceptionOccurrences', null);
 });

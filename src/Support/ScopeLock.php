@@ -185,6 +185,21 @@ final class ScopeLock
      */
     public function allowsTrace(Trace $trace): bool
     {
+        // A service can span several environments in one trace. The legacy
+        // service map merges these; check each stored resource before that map.
+        foreach ($trace->spans as $span) {
+            if ($this->servicesLocked() && ! in_array($span->serviceName, $this->services(), true)) {
+                return false;
+            }
+
+            if ($this->environmentsLocked() && $span->resource !== null) {
+                $environment = $span->resource[ScopeLabels::traceResourceKey('environment')] ?? null;
+                if (! is_string($environment) || ! in_array($environment, $this->environments(), true)) {
+                    return false;
+                }
+            }
+        }
+
         if ($this->servicesLocked()) {
             foreach (array_keys($trace->services) as $service) {
                 if (! in_array((string) $service, $this->services(), true)) {

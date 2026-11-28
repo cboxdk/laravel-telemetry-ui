@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
  * stacktrace); a group with none falls back to browser exception spans in
  * Tempo, matched by the read-side fingerprint.
  *
- * @phpstan-type Occurrence array{nano: int, at: string, traceId: string, service: string, message: string, user: string, frontend: bool, detail: array{type: string, message: string, file: string, line: int, stacktrace: string, source: string, environment: string, release: string, host: string}}
+ * @phpstan-type Occurrence array{nano: int, timestampNano: string, at: string, traceId: string, spanId: string, attributes: array<string, mixed>, service: string, message: string, user: string, frontend: bool, detail: array{type: string, message: string, file: string, line: int, stacktrace: string, source: string, environment: string, release: string, host: string}}
  * @phpstan-type Report array{occurrences: list<Occurrence>, stats: array{count: int, sampled: bool, firstSeen: string, lastSeen: string, source: string, users: int}|null, detail: array{type: string, message: string, file: string, line: int, stacktrace: string, source: string, environment: string, release: string, host: string}|null, request: array{traceId: string, origin: string, method: string, route: string, status: string, user: string}|null, suspect: array{label: string, kind: string, time: string, gap: string, notes: string|null, traceId: string|null, color: string}|null, releases: list<array{release: string, count: int}>}
  */
 final class ErrorGroupReport
@@ -114,8 +114,11 @@ final class ErrorGroupReport
 
             $occurrences[] = [
                 'nano' => $entry->timestampNano,
+                'timestampNano' => (string) $entry->timestampNano,
                 'at' => DisplayTime::at(intdiv($entry->timestampNano, 1_000_000_000), 'd/m H:i:s'),
                 'traceId' => $label('trace_id'),
+                'spanId' => $label('span_id'),
+                'attributes' => $entry->labels,
                 'service' => $label(ScopeLabels::logs('service')),
                 'message' => $label('exception_message'),
                 'user' => $label('user_id'),
@@ -173,8 +176,11 @@ final class ErrorGroupReport
 
                 $occurrences[] = [
                     'nano' => $span->startNano,
+                    'timestampNano' => (string) $span->startNano,
                     'at' => DisplayTime::at(intdiv($span->startNano, 1_000_000_000), 'd/m H:i:s'),
                     'traceId' => $summary->traceId,
+                    'spanId' => $span->spanId,
+                    'attributes' => $span->attributes,
                     'service' => $summary->rootServiceName,
                     'message' => $attr('exception.message'),
                     'user' => $attr('user.id'),

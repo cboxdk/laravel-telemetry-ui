@@ -75,6 +75,121 @@ page slug as its second argument. The page covering each Explore signal:
 `requests` → `requests`, `traces` → `traces`, `logs` → `logs`, `errors` →
 `exceptions`.
 
+### Individual exception observations
+
+`GET /traces/{traceId}` (including `?without=context`) and
+`GET /traces/{traceId}/context` also return `exceptionOccurrences`. This is a
+data API, separate from the existing grouped `exceptions` summary. It returns
+every `exception` event present in the fetched trace, including backend events
+when Loki has no matching record. Reading it adds no log queries.
+
+Each observation contains:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Trace id, span id, source and stored event position. Distinguishes repeated events even with the same timestamp and fingerprint. Stable for an unchanged stored trace, not a global exception id across exports. |
+| `traceId`, `spanId`, `service` | The trace and span that actually carry the observation. Span ids keep the trace backend's representation. |
+| `source` | `event`, or `span-attributes` for older/browser emitters that recorded an exception directly on a span. No synthetic observation for status-only failures. |
+| `timestampNano` | Exact event time as a decimal **string**, or `null` when unknown. A span start is never substituted for an exception's own time. |
+| `attributes` | The event's own attributes, as strings. `exception.chain`, when supplied, remains the full JSON string, including frames and omission markers. No stacktrace clipping is applied here. |
+| `spanAttributes` | Context on the owning span, excluding `exception.*` attributes so a first-event compatibility summary cannot overwrite a later event. |
+| `resource` | That span's own resource attributes: host, environment, service version, deployment id, etc. `null` for drivers that do not supply per-span resources; never borrowed from another server with the same service name. |
+| `droppedAttributesCount` | The event's OTLP dropped-attribute count. |
+
+Span payloads also carry `resource` and `droppedEventsCount`. The latter counts
+**all** dropped span events, not just exceptions. A zero count does not prove
+lossless capture upstream. The legacy `services` map is a merged summary, not
+an authority for an individual host. Scope locks check each retained span's
+resource, including when one service appears in multiple environments.
+
+The new occurrence detail requires the `exceptions` page gate as well as the
+trace gate: `exceptionOccurrences: null` means denied, while `[]` means no
+retained observations. The existing trace fields keep their existing behavior.
+Events retain span/event order; clients may sort known timestamps separately.
+
+`GET /errors/{group}` continues to read backend occurrences from Loki. Every
+returned record now includes its `spanId`, exact string `timestampNano` and
+`attributes` (stream labels plus per-line structured metadata). Loki-normalized
+keys such as `exception_chain`, `url_full`, `server_address`, `service_version`
+and `deployment_id` remain distinct. They belong to that record, not the
+newest occurrence. No trace needs to survive for this context to remain usable.
+For the browser fallback, attributes contain the fields returned by the trace
+search and the timestamp is the matched span's start, not an event time.
+
+Backend groups use the SDK's stored `exception_group`, not a destination guessed
+from `url_full` (which may describe an incoming request). SDK HTTP-aware grouping
+separates supported failures by origin and failure signal before export; the
+record attributes `exception_destination` and `exception_failure` explain it.
+This requires an emitter with that capture behavior, not a dashboard setting.
+Older mixed groups are not retroactively split, and issue state is not copied
+to newly emitted group IDs. See the SDK's HTTP exception grouping documentation.
+
+**Limits:** this is not a complete historical occurrence archive. Group reads
+keep their 30-day window, 100-record/search-result limit and browser fallback;
+search backends can also limit matched spans. A trace read can only return
+events retained by the emitter and backend. Log and span observations are not
+added together as a total: they can be two exports of the same throw. Existing
+fingerprints, issue history and the legacy group `detail.release` projection
+(from `deployment_id`) are unchanged. Read `service_version` and `deployment_id`
+separately for accurate version/rollout identity; neither is a rollout timestamp.
+
+Missing chains, source excerpts or destinations cannot be reconstructed by a
+reader setting. The emitter must capture and export them, and storage must
+retain them. Redact credentials, query secrets, argument values and personal
+data **before export**; these readers preserve the stored context and do not
+make it safe after ingestion. PHP's `zend.exception_ignore_args=0` alone is not
+a safe capture policy. The companion SDK's opt-in argument capture also requires
+an explicit parameter allowlist and redaction before export; this reader neither
+enables capture nor changes PHP settings. This API does not fetch repository
+code, resolve source maps or perform deployment correlation.
+
+The error-group drawer and full error page share a simple occurrence reader.
+Use **Previous**, **Next**, or **Choose occurrence** to browse every returned
+record, newest first. Each selection shows that record's context, source excerpt,
+stacktrace and trace link. SDK v1 exception chains show the outer exception and
+each previous cause in capture order, with a separate expandable frame list for
+each. Frame numbers and the captured app/external classification are preserved;
+gaps are not renumbered. Capture omissions and truncated chains are explicit.
+The innermost captured exception is not labelled as a proven root cause.
+Raw chain JSON, the recorded text stacktrace and stored attributes remain
+expandable. Unsupported or malformed chains show a notice and fall back to the
+text stacktrace without hiding the original payload. Missing fields stay missing:
+the reader never borrows context from the newest record. Version and deployment
+identity are displayed separately.
+Refreshing or changing the scoped result resets the selection to the newest
+returned record. The list states its lookback and result limit; it does not page
+through older history. **Copy group as Markdown** still copies the group snapshot,
+not the selected occurrence. Trace API `exceptionOccurrences` are separate from
+these group records; this selector does not add a trace-event browser.
+
+#### Arguments on a recorded frame
+
+SDK v1 frames may include `arguments_status` and `arguments`, a list of
+`{ "name": "parameterName", "value": ... }` records. The occurrence reader
+shows them below the frame's source location, including nested arrays:
+
+- **Redacted** means the stored value is an SDK `[REDACTED]` or
+  `[REDACTED:…]` marker. A string containing a marker is **Partly redacted**;
+  its retained text remains visible. Custom replacement strings without these
+  markers are displayed literally, not guessed to be redactions.
+- **Omitted** explains the SDK's `[omitted: …]` reason: allowlist, unsupported
+  type or capture limit. `withheld` means capture/redaction failed; `unresolved`
+  means parameter names were unsafe to resolve. A safely resolved prefix can
+  still be shown. `limited` explicitly marks missing additional arguments.
+- **Not collected** distinguishes disabled capture, arguments not supplied by
+  PHP, and old frames without capture metadata. Missing metadata does not prove
+  that a particular PHP setting was enabled or disabled.
+- **Not applicable** marks the throw site, which has no call arguments.
+  An explicitly captured empty list instead says **No arguments in the captured
+  call**. Values `null`, `false`, `0` and `""` remain distinct.
+
+Malformed argument fields or unknown statuses show **Not available** without
+discarding the frame or chain. The display is bounded to 16 arguments per frame,
+32 entries per nested container and four container levels; **Not displayed**
+means retained data exceeded this UI limit, not that the emitter omitted it.
+The raw chain remains available. This is a reader of already-sanitized data,
+not a redaction boundary, and it does not expose local variables.
+
 ### Explore and facets
 
 `sample` tells you how much the numbers cover:

@@ -1,6 +1,7 @@
 import { useParams } from '@tanstack/react-router';
 import { usePage } from '../api/hooks';
 import { useBoot } from '../components/DimensionValue';
+import { ErrorGroupView } from '../components/drawer/ErrorGroupView';
 import { PanelView } from '../components/panels/PanelView';
 import { ErrorState, Skeleton } from '../components/States';
 import { useTitle } from '../lib/title';
@@ -60,8 +61,9 @@ export function OverviewPage() {
     return <PanelPage page="dashboard" />;
 }
 
-/** The full issue page: the error-detail panels scoped to one group. */
+/** The same occurrence reader as the drawer, with room for recorded source and stacks. */
 export function ErrorPage() {
     const { group } = useParams({ strict: false }) as { group: string };
-    return <PanelPage page="error-detail" params={{ group }} />;
+    useTitle('Issue');
+    return <div className="t-page"><header className="t-page-head"><h1 className="t-page-title">Issue</h1></header><div className="t-panel"><ErrorGroupView group={group} full /></div></div>;
 }

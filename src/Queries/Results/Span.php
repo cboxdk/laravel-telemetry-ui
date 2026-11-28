@@ -11,6 +11,8 @@ final readonly class Span
      * @param  list<array{traceId: string, spanId: string}>  $links  OTel span
      *                                                               links — causal but non-hierarchical references to other spans
      *                                                               (e.g. a queue retry linking back to the failed attempt)
+     * @param  list<SpanEvent>  $events
+     * @param  array<string, mixed>|null  $resource  this span's resource; null for drivers that do not supply it
      */
     public function __construct(
         public string $spanId,
@@ -23,6 +25,9 @@ final readonly class Span
         public array $attributes,
         public bool $hasError,
         public array $links = [],
+        public array $events = [],
+        public ?array $resource = null,
+        public int $droppedEventsCount = 0,
     ) {}
 
     public function durationMs(): float

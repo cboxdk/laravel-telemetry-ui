@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Cbox\TelemetryUi\Explore;
+namespace Cbox\TelemetryUi\Analysis;
 
 use Cbox\TelemetryUi\Connectors\ConnectionManager;
 use Cbox\TelemetryUi\Connectors\SourceException;
@@ -10,6 +10,7 @@ use Cbox\TelemetryUi\Queries\Ir\LabelMatcher;
 use Cbox\TelemetryUi\Queries\Ir\LogQuery;
 use Cbox\TelemetryUi\Queries\Ir\MatchOp;
 use Cbox\TelemetryUi\Queries\Results\Trace;
+use Cbox\TelemetryUi\Support\LogLevel;
 use Cbox\TelemetryUi\Support\ScopeLabels;
 use DateTimeImmutable;
 
@@ -198,8 +199,8 @@ final readonly class TraceExceptions
                 continue;
             }
 
-            $row = LogExplorer::row($entry);
-            $logs[] = ['time' => substr($row['time'], 11, 12), 'level' => $row['level'], 'tone' => $row['tone'], 'message' => $row['message'], 'nano' => $row['nano']];
+            $level = LogLevel::of($entry);
+            $logs[] = ['time' => $entry->timestamp()->format('H:i:s.v'), 'level' => $level, 'tone' => LogLevel::tone($level), 'message' => $entry->line, 'nano' => (string) $entry->timestampNano];
         }
 
         usort($logs, static fn (array $a, array $b): int => strcmp($a['nano'], $b['nano']));
