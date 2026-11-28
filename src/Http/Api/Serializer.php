@@ -37,6 +37,8 @@ final class Serializer
             'summary' => $span->summary(),
             'attributes' => self::attributes($span->attributes),
             'links' => $span->links,
+            'resource' => $span->resource !== null ? self::attributes($span->resource) : null,
+            'droppedEventsCount' => $span->droppedEventsCount,
         ];
     }
 

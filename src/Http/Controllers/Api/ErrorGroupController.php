@@ -13,6 +13,7 @@ use Cbox\TelemetryUi\Http\Api\ApiError;
 use Cbox\TelemetryUi\Http\Api\Json;
 use Cbox\TelemetryUi\Http\Api\Markdown;
 use Cbox\TelemetryUi\Http\Api\RequestScope;
+use Cbox\TelemetryUi\Http\Api\Serializer;
 use Cbox\TelemetryUi\Queries\Ir\TraceCondition;
 use Cbox\TelemetryUi\Queries\Ir\TraceOp;
 use Illuminate\Http\JsonResponse;
@@ -45,7 +46,10 @@ final class ErrorGroupController
         return Json::ok([
             'group' => $group,
             'stats' => $report['stats'],
-            'occurrences' => $report['occurrences'],
+            'occurrences' => array_map(static fn (array $occurrence): array => [
+                ...$occurrence,
+                'attributes' => Serializer::attributes($occurrence['attributes']),
+            ], $report['occurrences']),
             'detail' => $report['detail'],
             'request' => $report['request'],
             'suspect' => $report['suspect'],

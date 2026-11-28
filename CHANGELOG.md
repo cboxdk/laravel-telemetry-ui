@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Trace API `exceptionOccurrences`: separate retained exception events with exact
+  timestamps, full stored attributes (including chains), owning-span context and
+  per-span resources. Legacy span attributes remain a marked fallback. Event
+  drop counts are preserved, and detail requires the exceptions gate.
+- Error-group occurrence `spanId`, string `timestampNano` and stored attributes,
+  including Loki per-line metadata. No trace lookup is needed to recover each
+  record's own chain, destination or host when the emitter recorded them.
+- A simple occurrence selector in the error-group drawer and full error page.
+  Previous/next and a direct chooser show each returned record's own context,
+  source, stacktrace and trace link. Stored attributes and exception chains are
+  expandable; missing data is explicit. The reader covers the bounded group
+  result, not a complete archive or a deployment-correlation overview.
+- Readable SDK v1 exception chains with each cause's message, code and frames.
+  Capture omissions remain visible and frame indices are preserved. Unsupported
+  chains retain their raw payload and fall back to the recorded text stacktrace.
+- Per-frame arguments in the occurrence reader, with separate redacted, omitted
+  and not-collected states and their reasons. Nested values and partial redaction
+  remain readable; missing or malformed argument data never hides the chain.
+
+### Fixed
+
+- Environment scope locks inspect every span's resource rather than trusting
+  only the merged service summary, which could hide a disallowed environment
+  behind a later resource with the same service name.
+
 ## [3.5.0] - 2026-10-23
 
 ### Changed

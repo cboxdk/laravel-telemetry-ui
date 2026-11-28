@@ -78,6 +78,7 @@ final class TraceController
             'identities' => TraceView::identities($trace),
             'report' => RequestReport::from($trace),
             'dimensionLinks' => Serializer::dimensionLinks($trace),
+            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? $exceptions->occurrences($trace) : null,
         ];
 
         // `?without=context` leaves out what is read from the metrics and logs
@@ -116,6 +117,7 @@ final class TraceController
         return Json::ok([
             'traceId' => $trace->traceId,
             'services' => array_map(Serializer::attributes(...), $trace->services),
+            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? $exceptions->occurrences($trace) : null,
             ...self::correlation($trace, $context, $profile, $traceLogs, $exceptions),
         ]);
     }

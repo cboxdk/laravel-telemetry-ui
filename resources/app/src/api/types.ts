@@ -518,6 +518,9 @@ export interface SpanData {
     summary: string | null;
     attributes: Record<string, string>;
     links: { traceId: string; spanId: string }[];
+    /** This span's own resource, not the merged service summary. Absent on older servers. */
+    resource?: Record<string, string> | null;
+    droppedEventsCount?: number;
 }
 
 /** One span in the trace's depth-first waterfall, laid out against the trace's own window. */
@@ -564,6 +567,21 @@ export interface TraceException {
     stacktrace: string;
 }
 
+/** A retained observation; equal fingerprints or timestamps do not collapse events. */
+export interface TraceExceptionOccurrence {
+    id: string;
+    traceId: string;
+    spanId: string;
+    service: string;
+    source: 'event' | 'span-attributes';
+    /** Null when the exception's own time is unknown; never a substituted span start. */
+    timestampNano: string | null;
+    attributes: Record<string, string>;
+    spanAttributes: Record<string, string>;
+    resource: Record<string, string> | null;
+    droppedAttributesCount: number;
+}
+
 export interface TraceData {
     traceId: string;
     root: SpanData | null;
@@ -595,6 +613,8 @@ export interface TraceData {
     logsMatch?: 'trace' | 'time' | null;
     /** `spans`: the spans that threw it, so the waterfall can show it where it happened. */
     exceptions: TraceException[];
+    /** Present even with without=context; null when the exceptions gate denies detail. */
+    exceptionOccurrences?: TraceExceptionOccurrence[] | null;
     dimensionLinks: Record<string, string>;
 }
 
@@ -603,10 +623,10 @@ export interface TraceData {
  * (`traces/{id}/context`) — the slow half, which the drawer loads after the
  * trace itself.
  */
-export type TraceCorrelation = Pick<TraceData, 'context' | 'profile' | 'logs' | 'logsMatch' | 'exceptions'>;
+export type TraceCorrelation = Pick<TraceData, 'context' | 'profile' | 'logs' | 'logsMatch' | 'exceptions' | 'exceptionOccurrences'>;
 
 /** The trace alone (`traces/{id}?without=context`): only the trace store has to answer. */
-export type TraceStory = Omit<TraceData, keyof TraceCorrelation>;
+export type TraceStory = Omit<TraceData, keyof TraceCorrelation> & Pick<TraceData, 'exceptionOccurrences'>;
 
 export interface ErrorDetail {
     type: string;
@@ -623,7 +643,7 @@ export interface ErrorDetail {
 export interface ErrorGroupData {
     group: string;
     stats: { count: number; sampled: boolean; firstSeen: string; lastSeen: string; source: string; users: number } | null;
-    occurrences: { nano: number; at: string; traceId: string; service: string; message: string; user: string; frontend: boolean; detail: ErrorDetail }[];
+    occurrences: { nano: number; timestampNano?: string; at: string; traceId: string; spanId?: string; attributes?: Record<string, string>; service: string; message: string; user: string; frontend: boolean; detail: ErrorDetail }[];
     detail: ErrorDetail | null;
     request: { traceId: string; origin: string; method: string; route: string; status: string; user: string } | null;
     suspect: { label: string; kind: string; time: string; gap: string; notes: string | null; traceId: string | null; color: string } | null;

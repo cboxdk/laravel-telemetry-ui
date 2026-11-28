@@ -87,3 +87,35 @@ it('reads the environment from the configured trace attribute', function (): voi
 
     $this->getJson(apiUrl('traces/abc123abc123abc123abc123abc123ab'))->assertOk();
 });
+
+it('checks every resource when one service spans multiple environments', function (string $first, string $second, int $status): void {
+    app(TelemetryUiManager::class)->restrictScopeUsing(fn ($user): array => ['environments' => ['production']]);
+    $batches = [];
+    foreach ([$first, $second] as $index => $environment) {
+        $attributes = [['key' => 'service.name', 'value' => ['stringValue' => 'shop']]];
+        if ($environment !== '') {
+            $attributes[] = ['key' => 'deployment.environment.name', 'value' => ['stringValue' => $environment]];
+        }
+        $batches[] = [
+            'resource' => ['attributes' => $attributes],
+            'scopeSpans' => [['spans' => [[
+                'spanId' => 'span-'.$index, 'name' => 'process',
+                'startTimeUnixNano' => '1735689600000000000', 'endTimeUnixNano' => '1735689601000000000',
+            ]]]],
+        ];
+    }
+    Http::fake([
+        'tempo.test:3200/api/traces/*' => Http::response(['batches' => $batches]),
+        '*' => Http::response(lokiStreams([])),
+    ]);
+
+    foreach (['?without=context', '/context', '/markdown'] as $suffix) {
+        $this->getJson(apiUrl('traces/abc123abc123abc123abc123abc123ab').$suffix)->assertStatus($status);
+    }
+})->with([
+    ['staging', 'production', 404],
+    ['production', 'staging', 404],
+    ['', 'production', 404],
+    ['production', '', 404],
+    ['production', 'production', 200],
+]);
