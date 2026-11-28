@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Environment scope locks inspect every span's resource rather than trusting
   only the merged service summary, which could hide a disallowed environment
   behind a later resource with the same service name.
+- Old time zone names browsers still report (`Asia/Calcutta`, `Europe/Kiev`,
+  …) resolve to their current IANA name when the system tzdata ships without
+  the legacy links (Debian trixie), instead of falling back to the default
+  zone.
 
 ## [3.5.0] - 2026-10-23
 

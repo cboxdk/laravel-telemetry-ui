@@ -7,13 +7,13 @@ namespace Cbox\TelemetryUi\Http\Controllers\Api;
 use Cbox\TelemetryUi\Analysis\RequestReport;
 use Cbox\TelemetryUi\Analysis\SignalContext;
 use Cbox\TelemetryUi\Analysis\TraceDiagnostics;
+use Cbox\TelemetryUi\Analysis\TraceExceptions;
 use Cbox\TelemetryUi\Analysis\TraceLogs;
 use Cbox\TelemetryUi\Analysis\TraceProfile;
 use Cbox\TelemetryUi\Connectors\ConnectionManager;
 use Cbox\TelemetryUi\Connectors\SourceException;
 use Cbox\TelemetryUi\Contracts\LocatesTracesInTime;
 use Cbox\TelemetryUi\Contracts\TracesSource;
-use Cbox\TelemetryUi\Explore\TraceExceptions;
 use Cbox\TelemetryUi\Http\Api\ApiError;
 use Cbox\TelemetryUi\Http\Api\Json;
 use Cbox\TelemetryUi\Http\Api\Markdown;
@@ -78,7 +78,7 @@ final class TraceController
             'identities' => TraceView::identities($trace),
             'report' => RequestReport::from($trace),
             'dimensionLinks' => Serializer::dimensionLinks($trace),
-            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? $exceptions->occurrences($trace) : null,
+            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? Serializer::exceptionOccurrences($trace) : null,
         ];
 
         // `?without=context` leaves out what is read from the metrics and logs
@@ -117,7 +117,7 @@ final class TraceController
         return Json::ok([
             'traceId' => $trace->traceId,
             'services' => array_map(Serializer::attributes(...), $trace->services),
-            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? $exceptions->occurrences($trace) : null,
+            'exceptionOccurrences' => Gate::allows('viewTelemetryUi', ['exceptions']) ? Serializer::exceptionOccurrences($trace) : null,
             ...self::correlation($trace, $context, $profile, $traceLogs, $exceptions),
         ]);
     }

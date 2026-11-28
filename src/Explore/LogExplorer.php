@@ -13,6 +13,7 @@ use Cbox\TelemetryUi\Queries\Ir\LabelMatcher;
 use Cbox\TelemetryUi\Queries\Ir\LogQuery;
 use Cbox\TelemetryUi\Queries\Ir\MatchOp;
 use Cbox\TelemetryUi\Queries\Results\LogEntry;
+use Cbox\TelemetryUi\Support\LogLevel;
 use Cbox\TelemetryUi\Support\ScopeLabels;
 
 /**
@@ -212,7 +213,7 @@ final class LogExplorer
     public static function row(LogEntry $entry, ?Dimensions $dimensions = null): array
     {
         $traceId = $entry->labels['trace_id'] ?? null;
-        $level = strtolower($entry->labels['level'] ?? $entry->labels['detected_level'] ?? $entry->labels['severity_text'] ?? self::inferLevel($entry->line));
+        $level = LogLevel::of($entry);
 
         $labels = [];
 
@@ -248,34 +249,12 @@ final class LogExplorer
             'ms' => $ms,
             'nano' => (string) $entry->timestampNano,
             'level' => $level,
-            'tone' => self::tone($level),
+            'tone' => LogLevel::tone($level),
             'service' => $entry->labels[ScopeLabels::logs('service')] ?? '',
             'message' => $entry->line,
             'traceId' => is_string($traceId) && $traceId !== '' ? $traceId : null,
             'labels' => $labels,
         ];
-    }
-
-    public static function tone(string $level): string
-    {
-        return match (true) {
-            in_array($level, ['error', 'err', 'critical', 'crit', 'alert', 'emergency', 'fatal'], true) => 'danger',
-            in_array($level, ['warn', 'warning'], true) => 'warn',
-            in_array($level, ['debug', 'trace'], true) => 'dim',
-            default => 'info',
-        };
-    }
-
-    private static function inferLevel(string $line): string
-    {
-        $line = strtolower(substr($line, 0, 200));
-
-        return match (true) {
-            str_contains($line, 'error') || str_contains($line, 'exception') || str_contains($line, 'critical') => 'error',
-            str_contains($line, 'warn') => 'warning',
-            str_contains($line, 'debug') => 'debug',
-            default => 'info',
-        };
     }
 
     private static function levelPattern(string $level): string

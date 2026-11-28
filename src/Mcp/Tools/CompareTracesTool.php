@@ -7,6 +7,7 @@ namespace Cbox\TelemetryUi\Mcp\Tools;
 use Cbox\TelemetryUi\Analysis\TraceComparison;
 use Cbox\TelemetryUi\Analysis\TraceDiagnostics;
 use Cbox\TelemetryUi\Connectors\SourceException;
+use Cbox\TelemetryUi\Http\Api\RequestScope;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\JsonSchema as JsonSchemaFactory;
 use Laravel\Mcp\Request;
@@ -60,7 +61,7 @@ final class CompareTracesTool extends TelemetryTool
                 // A label can look like an id ("deadbeef00000000"): when no
                 // trace has that id, try it as a label before giving up.
                 if ($diagnosis === null || $diagnosis->identity['spans'] === 0) {
-                    $traceId = $this->diagnostics->latestWithLabel($ref, $start, $end);
+                    $traceId = $this->diagnostics->latestWithLabel($ref, $start, $end, (new RequestScope)->scopeTraceConditions());
 
                     if ($traceId === null) {
                         return Response::error($hex

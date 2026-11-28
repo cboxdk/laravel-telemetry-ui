@@ -22,6 +22,27 @@ final class DisplayTime
 {
     public const HEADER = 'X-Timezone';
 
+    /** Old names browsers still report (CLDR keeps them canonical) → current IANA name. */
+    private const RENAMED = [
+        'America/Buenos_Aires' => 'America/Argentina/Buenos_Aires',
+        'America/Catamarca' => 'America/Argentina/Catamarca',
+        'America/Cordoba' => 'America/Argentina/Cordoba',
+        'America/Godthab' => 'America/Nuuk',
+        'America/Indianapolis' => 'America/Indiana/Indianapolis',
+        'America/Jujuy' => 'America/Argentina/Jujuy',
+        'America/Louisville' => 'America/Kentucky/Louisville',
+        'America/Mendoza' => 'America/Argentina/Mendoza',
+        'Asia/Calcutta' => 'Asia/Kolkata',
+        'Asia/Katmandu' => 'Asia/Kathmandu',
+        'Asia/Rangoon' => 'Asia/Yangon',
+        'Asia/Saigon' => 'Asia/Ho_Chi_Minh',
+        'Atlantic/Faeroe' => 'Atlantic/Faroe',
+        'Europe/Kiev' => 'Europe/Kyiv',
+        'Pacific/Enderbury' => 'Pacific/Kanton',
+        'Pacific/Ponape' => 'Pacific/Pohnpei',
+        'Pacific/Truk' => 'Pacific/Chuuk',
+    ];
+
     /** @var array<string, true>|null */
     private static ?array $known = null;
 
@@ -41,13 +62,20 @@ final class DisplayTime
     /**
      * A named IANA zone, or null. Offsets and abbreviations are refused: only
      * names keep daylight saving right. Backward-compatible names count, since
-     * browsers still report some of them (Asia/Calcutta).
+     * browsers still report some of them (Asia/Calcutta). Where the system
+     * tzdata ships without them (Debian trixie moved them to tzdata-legacy),
+     * the ones browsers report resolve to their current name.
      */
     public static function zone(string $name): ?DateTimeZone
     {
         self::$known ??= array_fill_keys(DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true);
+        $name = trim($name);
 
-        return isset(self::$known[$name = trim($name)]) ? new DateTimeZone($name) : null;
+        if (! isset(self::$known[$name])) {
+            $name = self::RENAMED[$name] ?? '';
+        }
+
+        return isset(self::$known[$name]) ? new DateTimeZone($name) : null;
     }
 
     /** {@see format()} in the current request's zone. */

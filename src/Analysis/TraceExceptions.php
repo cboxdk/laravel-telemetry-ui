@@ -2,16 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Cbox\TelemetryUi\Explore;
+namespace Cbox\TelemetryUi\Analysis;
 
 use Cbox\TelemetryUi\Connectors\ConnectionManager;
 use Cbox\TelemetryUi\Connectors\SourceException;
-use Cbox\TelemetryUi\Http\Api\Serializer;
 use Cbox\TelemetryUi\Queries\Ir\LabelMatcher;
 use Cbox\TelemetryUi\Queries\Ir\LogQuery;
 use Cbox\TelemetryUi\Queries\Ir\MatchOp;
-use Cbox\TelemetryUi\Queries\Results\SpanEvent;
 use Cbox\TelemetryUi\Queries\Results\Trace;
+use Cbox\TelemetryUi\Support\LogLevel;
 use Cbox\TelemetryUi\Support\ScopeLabels;
 use DateTimeImmutable;
 
@@ -34,50 +33,6 @@ final readonly class TraceExceptions
     private const STACK_LIMIT = 8000;
 
     public function __construct(private ConnectionManager $connections) {}
-
-    /**
-     * Individual observations in the retained trace, not groups or inferred
-     * log matches. Equal fingerprints, timestamps and messages still represent
-     * separate events. Attributes retain the emitter's chain/omission markers.
-     *
-     * @return list<array{id: string, traceId: string, spanId: string, service: string, source: string, timestampNano: string|null, attributes: array<string, string>, spanAttributes: array<string, string>, resource: array<string, string>|null, droppedAttributesCount: int}>
-     */
-    public function occurrences(Trace $trace): array
-    {
-        $out = [];
-
-        foreach ($trace->spans as $span) {
-            $events = array_values(array_filter($span->events, static fn (SpanEvent $event): bool => $event->name === 'exception'));
-            $source = 'event';
-
-            if ($events === [] && is_scalar($type = $span->attributes['exception.type'] ?? null) && (string) $type !== '') {
-                // Older/browser emitters put the exception on the span itself.
-                // Its start time is not a known exception timestamp.
-                $source = 'span-attributes';
-                $events = [new SpanEvent(0, 'exception', null, $span->attributes)];
-            }
-
-            $context = array_filter($span->attributes, static fn (string $key): bool => ! str_starts_with($key, 'exception.'), ARRAY_FILTER_USE_KEY);
-
-            foreach ($events as $event) {
-                $out[] = [
-                    'id' => $trace->traceId.':'.$span->spanId.':'.$source.':'.$event->index,
-                    'traceId' => $trace->traceId,
-                    'spanId' => $span->spanId,
-                    'service' => $span->serviceName,
-                    'source' => $source,
-                    'timestampNano' => $event->timestampNano !== null ? (string) $event->timestampNano : null,
-                    'attributes' => Serializer::attributes($event->attributes),
-                    'spanAttributes' => Serializer::attributes($context),
-                    // Never borrow a merged service resource from another host.
-                    'resource' => $span->resource !== null ? Serializer::attributes($span->resource) : null,
-                    'droppedAttributesCount' => $event->droppedAttributesCount,
-                ];
-            }
-        }
-
-        return $out;
-    }
 
     /**
      * @return list<TraceException>
@@ -244,8 +199,8 @@ final readonly class TraceExceptions
                 continue;
             }
 
-            $row = LogExplorer::row($entry);
-            $logs[] = ['time' => substr($row['time'], 11, 12), 'level' => $row['level'], 'tone' => $row['tone'], 'message' => $row['message'], 'nano' => $row['nano']];
+            $level = LogLevel::of($entry);
+            $logs[] = ['time' => $entry->timestamp()->format('H:i:s.v'), 'level' => $level, 'tone' => LogLevel::tone($level), 'message' => $entry->line, 'nano' => (string) $entry->timestampNano];
         }
 
         usort($logs, static fn (array $a, array $b): int => strcmp($a['nano'], $b['nano']));

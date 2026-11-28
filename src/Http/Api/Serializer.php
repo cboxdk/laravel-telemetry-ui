@@ -8,6 +8,7 @@ use Cbox\TelemetryUi\Analysis\MetricSummary;
 use Cbox\TelemetryUi\Dimensions\Dimensions;
 use Cbox\TelemetryUi\Queries\Results\Issue;
 use Cbox\TelemetryUi\Queries\Results\Span;
+use Cbox\TelemetryUi\Queries\Results\SpanEvent;
 use Cbox\TelemetryUi\Queries\Results\Trace;
 use Cbox\TelemetryUi\Queries\Results\TraceSummary;
 use Cbox\TelemetryUi\TelemetryUiManager;
@@ -40,6 +41,51 @@ final class Serializer
             'resource' => $span->resource !== null ? self::attributes($span->resource) : null,
             'droppedEventsCount' => $span->droppedEventsCount,
         ];
+    }
+
+    /**
+     * The exceptions a trace threw, one per observation in the retained
+     * trace, not groups or inferred log matches. Equal fingerprints,
+     * timestamps and messages still represent separate events. Attributes
+     * retain the emitter's chain/omission markers.
+     *
+     * @return list<array{id: string, traceId: string, spanId: string, service: string, source: string, timestampNano: string|null, attributes: array<string, string>, spanAttributes: array<string, string>, resource: array<string, string>|null, droppedAttributesCount: int}>
+     */
+    public static function exceptionOccurrences(Trace $trace): array
+    {
+        $out = [];
+
+        foreach ($trace->spans as $span) {
+            $events = array_values(array_filter($span->events, static fn (SpanEvent $event): bool => $event->name === 'exception'));
+            $source = 'event';
+
+            if ($events === [] && is_scalar($type = $span->attributes['exception.type'] ?? null) && (string) $type !== '') {
+                // Older/browser emitters put the exception on the span itself.
+                // Its start time is not a known exception timestamp.
+                $source = 'span-attributes';
+                $events = [new SpanEvent(0, 'exception', null, $span->attributes)];
+            }
+
+            $context = array_filter($span->attributes, static fn (string $key): bool => ! str_starts_with($key, 'exception.'), ARRAY_FILTER_USE_KEY);
+
+            foreach ($events as $event) {
+                $out[] = [
+                    'id' => $trace->traceId.':'.$span->spanId.':'.$source.':'.$event->index,
+                    'traceId' => $trace->traceId,
+                    'spanId' => $span->spanId,
+                    'service' => $span->serviceName,
+                    'source' => $source,
+                    'timestampNano' => $event->timestampNano !== null ? (string) $event->timestampNano : null,
+                    'attributes' => self::attributes($event->attributes),
+                    'spanAttributes' => self::attributes($context),
+                    // Never borrow a merged service resource from another host.
+                    'resource' => $span->resource !== null ? self::attributes($span->resource) : null,
+                    'droppedAttributesCount' => $event->droppedAttributesCount,
+                ];
+            }
+        }
+
+        return $out;
     }
 
     /**

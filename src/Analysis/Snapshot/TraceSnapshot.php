@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Cbox\TelemetryUi\Analysis\Snapshot;
 
 use Cbox\TelemetryUi\Analysis\TraceDiagnosis;
-use Cbox\TelemetryUi\Explore\TraceExceptions;
+use Cbox\TelemetryUi\Analysis\TraceExceptions;
 use Cbox\TelemetryUi\Queries\Results\Span;
 use Cbox\TelemetryUi\Queries\Results\Trace;
 use Cbox\TelemetryUi\Support\DashboardUrl;
